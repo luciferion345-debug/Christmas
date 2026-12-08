@@ -80,6 +80,39 @@
     .tile:hover:not(:disabled){transform:translateY(-2px)}
     .tile:disabled{cursor:default}
     .tile.empty{border:1px dashed #d9d2c1;background:none}
+    .chess-wrap{max-width:520px;margin:auto}
+    .chess{display:grid;grid-template-columns:repeat(8,1fr);width:100%;aspect-ratio:1;border:6px solid var(--forest);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
+    .sq{position:relative;padding:0;border:0;display:grid;place-items:center;cursor:pointer;font-family:inherit;min-width:0}
+    .sq.light{background:#f6f2e8}
+    .sq.dark{background:#a9c4d0}
+    .sq.last:before,.sq.sel:before,.sq.check:before{content:'';position:absolute;inset:0}
+    .sq.last:before{background:#e5bc7070}
+    .sq.sel:before{background:#e5bc70cc}
+    .sq.check:before{background:radial-gradient(circle,#d9534fdd 20%,transparent 75%)}
+    .sq.target:after{content:'';position:absolute;width:30%;height:30%;border-radius:50%;background:#10251f55}
+    .sq.target.cap:after{width:88%;height:88%;background:none;border:4px solid #bd5746aa}
+    .sq .co{position:absolute;font-size:9px;font-weight:700;color:#4a5a52;z-index:1;pointer-events:none}
+    .co.rk{top:2px;left:3px}
+    .co.fl{bottom:1px;right:3px}
+    .pc{position:relative;z-index:1;font-size:clamp(26px,8.5vw,46px);line-height:1;font-family:'Segoe UI Symbol','Noto Sans Symbols 2','DejaVu Sans',sans-serif;text-shadow:0 0 2px #fff,0 0 3px #fff;pointer-events:none}
+    .pc.w{color:#b3261e}
+    .pc.b{color:#14452f}
+    .pl{display:flex;align-items:center;gap:10px;padding:8px 4px;font-weight:700;font-size:14px;min-height:46px;color:var(--muted)}
+    .pl.on{color:var(--red)}
+    .pl .caps{display:flex;flex-wrap:wrap}
+    .pl .pc{font-size:20px}
+    .promo{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;margin:12px 0;padding:10px;background:#f4ead7;border-radius:14px;font-size:14px;font-weight:600}
+    .tools{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:6px}
+    .button.ghost{background:none;border:1px solid #cfc9ba}
+    .chess-menu{max-width:460px;margin:auto;display:grid;gap:12px}
+    .mode{display:grid;gap:4px;text-align:left;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:#fff;cursor:pointer;font:inherit;color:var(--forest)}
+    .mode:hover{border-color:var(--red)}
+    .mode span{font-size:13px;color:var(--muted)}
+    .join label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+    .join .row{display:flex;gap:10px}
+    .join input{flex:1;min-width:0;padding:12px 14px;border:1px solid var(--line);border-radius:999px;font:700 18px 'DM Sans',sans-serif;letter-spacing:.2em;text-transform:uppercase;text-align:center;background:#fff;color:var(--forest)}
+    .invite{margin:0 0 14px;padding:14px;background:#f4ead7;border-radius:14px;text-align:center;font-size:14px}
+    .invite .code{display:block;font:700 30px 'Playfair Display',serif;letter-spacing:.25em;margin:4px 0 10px}
     @media(max-width:520px){.wrap{width:calc(100% - 28px)}.topbar{height:64px}.game-shell{margin-top:14px;padding:22px 15px;min-height:390px}.memory-grid{gap:7px}.memory-card{height:68px}.answers{grid-template-columns:1fr}.intro{line-height:1.6}}
     @media(prefers-reduced-motion:reduce){.memory-card{transition:none}}
   </style>
@@ -146,7 +179,8 @@ const games = {
   bells:   { title: 'Les cloches magiques', intro: 'Regardez la mélodie, puis rejouez-la dans le même ordre.', start: startBells },
   guess:   { title: 'Le cadeau mystère', intro: 'Un cadeau se cache sous un numéro entre 1 et 100. Vous avez 7 essais.', start: startGuess },
   words:   { title: 'Les mots mêlés', intro: 'Retrouvez les 6 mots cachés : touchez la première, puis la dernière lettre.', start: startWords },
-  slide:   { title: 'Le taquin festif', intro: 'Glissez les tuiles vers la case vide pour les remettre dans l’ordre de 1 à 8.', start: startSlide }
+  slide:   { title: 'Le taquin festif', intro: 'Glissez les tuiles vers la case vide pour les remettre dans l’ordre de 1 à 8.', start: startSlide },
+  chess:   { title: 'Les échecs de l’atelier', intro: 'Le Père Noël (rouge) contre les Lutins (vert) : sur le même appareil, ou en ligne à deux appareils.', start: startChess }
 };
 
 /* ---------- Mémoire ---------- */
@@ -637,6 +671,425 @@ function startSlide() {
   }
   info();
   draw();
+}
+
+/* ---------- Échecs : moteur de règles (sans DOM) ---------- */
+/* ENGINE START */
+const Chess = (() => {
+  const KN = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
+  const KG = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  const RD = KG.slice(0, 4), BD = KG.slice(4);
+  const inb = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
+
+  const initial = () => {
+    const back = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'], b = Array(64).fill(null);
+    back.forEach((t, c) => { b[c] = 'b' + t; b[56 + c] = 'w' + t; b[8 + c] = 'bP'; b[48 + c] = 'wP'; });
+    return { b, turn: 'w', castle: { wK: true, wQ: true, bK: true, bQ: true }, ep: null, half: 0 };
+  };
+
+  function attacked(b, sq, by) {
+    const r = sq >> 3, c = sq & 7, pr = by === 'w' ? r + 1 : r - 1;
+    for (const dc of [-1, 1]) if (inb(pr, c + dc) && b[pr * 8 + c + dc] === by + 'P') return true;
+    for (const [dr, dc] of KN) if (inb(r + dr, c + dc) && b[(r + dr) * 8 + c + dc] === by + 'N') return true;
+    for (const [dr, dc] of KG) if (inb(r + dr, c + dc) && b[(r + dr) * 8 + c + dc] === by + 'K') return true;
+    for (const [dirs, types] of [[RD, 'RQ'], [BD, 'BQ']]) {
+      for (const [dr, dc] of dirs) {
+        let rr = r + dr, cc = c + dc;
+        while (inb(rr, cc)) {
+          const p = b[rr * 8 + cc];
+          if (p) { if (p[0] === by && types.includes(p[1])) return true; break; }
+          rr += dr; cc += dc;
+        }
+      }
+    }
+    return false;
+  }
+  const inCheck = (st, col) => attacked(st.b, st.b.indexOf(col + 'K'), col === 'w' ? 'b' : 'w');
+
+  function pseudo(st, sq) {
+    const b = st.b, p = b[sq], col = p[0], t = p[1], r = sq >> 3, c = sq & 7, out = [];
+    const push = (to, extra = {}) => {
+      if (t === 'P' && (to >> 3) === (col === 'w' ? 0 : 7)) for (const x of 'QRBN') out.push({ from: sq, to, promo: x, ...extra });
+      else out.push({ from: sq, to, ...extra });
+    };
+    if (t === 'P') {
+      const d = col === 'w' ? -1 : 1, start = col === 'w' ? 6 : 1;
+      if (inb(r + d, c) && !b[(r + d) * 8 + c]) {
+        push((r + d) * 8 + c);
+        if (r === start && !b[(r + 2 * d) * 8 + c]) push((r + 2 * d) * 8 + c);
+      }
+      for (const dc of [-1, 1]) {
+        if (!inb(r + d, c + dc)) continue;
+        const to = (r + d) * 8 + c + dc;
+        if (b[to] && b[to][0] !== col) push(to);
+        else if (!b[to] && to === st.ep) push(to, { ep: true });
+      }
+    } else if (t === 'N' || t === 'K') {
+      for (const [dr, dc] of t === 'N' ? KN : KG) {
+        if (!inb(r + dr, c + dc)) continue;
+        const to = (r + dr) * 8 + c + dc;
+        if (!b[to] || b[to][0] !== col) push(to);
+      }
+      if (t === 'K') {
+        const home = col === 'w' ? 60 : 4, enemy = col === 'w' ? 'b' : 'w';
+        if (sq === home && !attacked(b, sq, enemy)) {
+          if (st.castle[col + 'K'] && !b[sq + 1] && !b[sq + 2] && b[sq + 3] === col + 'R' && !attacked(b, sq + 1, enemy) && !attacked(b, sq + 2, enemy)) push(sq + 2, { castle: 'K' });
+          if (st.castle[col + 'Q'] && !b[sq - 1] && !b[sq - 2] && !b[sq - 3] && b[sq - 4] === col + 'R' && !attacked(b, sq - 1, enemy) && !attacked(b, sq - 2, enemy)) push(sq - 2, { castle: 'Q' });
+        }
+      }
+    } else {
+      const dirs = t === 'R' ? RD : t === 'B' ? BD : KG;
+      for (const [dr, dc] of dirs) {
+        let rr = r + dr, cc = c + dc;
+        while (inb(rr, cc)) {
+          const to = rr * 8 + cc;
+          if (b[to]) { if (b[to][0] !== col) push(to); break; }
+          push(to);
+          rr += dr; cc += dc;
+        }
+      }
+    }
+    return out;
+  }
+
+  function apply(st, m) {
+    const b = [...st.b], p = b[m.from], col = p[0], castle = { ...st.castle };
+    const epSq = (m.from >> 3) * 8 + (m.to & 7);
+    const cap = b[m.to] || (m.ep ? b[epSq] : null);
+    b[m.to] = m.promo ? col + m.promo : p;
+    b[m.from] = null;
+    if (m.ep) b[epSq] = null;
+    if (m.castle) {
+      const r = (m.from >> 3) * 8;
+      if (m.castle === 'K') { b[r + 5] = b[r + 7]; b[r + 7] = null; }
+      else { b[r + 3] = b[r]; b[r] = null; }
+    }
+    if (p[1] === 'K') { castle[col + 'K'] = false; castle[col + 'Q'] = false; }
+    const corner = { 0: 'bQ', 7: 'bK', 56: 'wQ', 63: 'wK' };
+    if (corner[m.from]) castle[corner[m.from]] = false;
+    if (corner[m.to]) castle[corner[m.to]] = false;
+    return {
+      b, castle, cap,
+      turn: col === 'w' ? 'b' : 'w',
+      ep: p[1] === 'P' && Math.abs(m.to - m.from) === 16 ? (m.from + m.to) / 2 : null,
+      half: cap || p[1] === 'P' ? 0 : st.half + 1
+    };
+  }
+
+  function legal(st) {
+    const out = [];
+    for (let sq = 0; sq < 64; sq++) {
+      if (!st.b[sq] || st.b[sq][0] !== st.turn) continue;
+      for (const m of pseudo(st, sq)) if (!inCheck(apply(st, m), st.turn)) out.push(m);
+    }
+    return out;
+  }
+
+  function result(st, moves, chk) {
+    if (!moves.length) return chk ? { mate: true, winner: st.turn === 'w' ? 'b' : 'w' } : { draw: 'pat' };
+    if (st.half >= 100) return { draw: 'règle des 50 coups' };
+    const o = st.b.filter(x => x && x[1] !== 'K');
+    if (o.length === 0 || (o.length === 1 && 'BN'.includes(o[0][1]))) return { draw: 'matériel insuffisant' };
+    return {};
+  }
+  return { initial, legal, apply, inCheck, result };
+})();
+/* ENGINE END */
+
+/* ---------- Échecs : interface (local + en ligne) ---------- */
+const CHESS_PREFIX = 'atelier-noel-';
+const makeCode = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+const loadPeerJS = () => window.Peer ? Promise.resolve() : new Promise((ok, ko) => {
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+  s.onload = ok; s.onerror = ko;
+  document.head.appendChild(s);
+});
+
+function chessMenu(msg = '') {
+  $('#game').innerHTML = `<div class="chess-menu">
+    <button class="mode" id="m-local" type="button"><b>👥 Sur le même appareil</b><span>Passez l’appareil à votre adversaire entre chaque coup.</span></button>
+    <button class="mode" id="m-host" type="button"><b>🌐 Créer une partie en ligne</b><span>Vous recevez un code à envoyer à votre adversaire. Vous jouez le Père Noël.</span></button>
+    <div class="join"><label for="code">Rejoindre une partie avec un code</label><div class="row"><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC12"><button class="button" id="m-join" type="button">Rejoindre</button></div></div>
+    <p class="status" id="menu-msg" aria-live="polite"></p></div>`;
+  $('#menu-msg').textContent = msg;
+  $('#m-local').onclick = () => startChess({ mode: 'local' });
+  $('#m-host').onclick = () => startChess({ mode: 'host' });
+  const join = () => {
+    const code = $('#code').value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{5}$/.test(code)) { $('#menu-msg').textContent = 'Le code contient 5 lettres ou chiffres.'; return; }
+    startChess({ mode: 'join', code });
+  };
+  $('#m-join').onclick = join;
+  $('#code').onkeydown = e => { if (e.key === 'Enter') join(); };
+}
+
+function startChess(opts) {
+  const joinParam = new URLSearchParams(location.search).get('join');
+  if (!opts && joinParam && /^[A-Za-z0-9]{5}$/.test(joinParam)) opts = { mode: 'join', code: joinParam.toUpperCase() };
+  if (!opts) return chessMenu();
+
+  const GLYPH = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' };
+  const g = t => GLYPH[t] + '\uFE0E';
+  const NAME = { K: 'roi', Q: 'reine', R: 'tour', B: 'fou', N: 'cavalier', P: 'pion' };
+  const TEAM = { w: { name: 'Père Noël', icon: '🎅' }, b: { name: 'Lutins', icon: '🧝' } };
+  const sqName = sq => 'abcdefgh'[sq & 7] + (8 - (sq >> 3));
+  const other = c => c === 'w' ? 'b' : 'w';
+
+  const net = opts.mode === 'local' ? null : { host: opts.mode === 'host', code: opts.code || null, peer: null, conn: null, connected: false };
+  let myColor = net ? (net.host ? 'w' : 'b') : null;
+  let flip = myColor === 'b', hist, sel, targets, pending, resigned, recorded, rematch;
+  let over = false, moves = [], connMsg = '', armed = '', armTimer;
+  const newHist = () => [{ st: Chess.initial(), last: null, caps: { w: [], b: [] }, mv: null }];
+  const resetGame = () => { hist = newHist(); sel = null; targets = []; pending = null; resigned = null; recorded = false; rematch = null; };
+  resetGame();
+  const cur = () => hist[hist.length - 1];
+
+  $('#game').innerHTML = `<div class="chess-wrap">
+    <div class="invite" id="invite" hidden></div>
+    <div id="top"></div>
+    <div class="chess" id="chess" role="group" aria-label="Échiquier"></div>
+    <div id="bottom"></div>
+    <p class="status" id="status" aria-live="polite"></p>
+    <div class="promo" id="promo" hidden></div>
+    <div class="tools">
+      <button class="button ghost" id="undo" type="button">↶ Annuler le coup</button>
+      <button class="button ghost" id="flip" type="button" aria-pressed="false">⟳ Retourner</button>
+      <button class="button ghost" id="resign" type="button">🏳️ Abandonner</button>
+      <button class="button" id="rematch" type="button">Revanche</button>
+      <button class="button" id="reconnect" type="button">Se reconnecter</button>
+      <button class="button" id="again" type="button">Nouvelle partie</button>
+      <button class="button ghost" id="quit" type="button">Changer de mode</button>
+    </div></div>`;
+  const board = $('#chess'), status = $('#status'), promo = $('#promo'), invite = $('#invite');
+  const btn = id => $('#' + id);
+
+  /* ----- réseau ----- */
+  const send = d => { try { if (net && net.conn && net.conn.open) net.conn.send(d); } catch {} };
+  const sendSync = () => send({ t: 'sync', hostColor: myColor, moves: hist.slice(1).map(h => h.mv), resigned });
+  const findMove = d => Chess.legal(cur().st).find(m => m.from === d.from && m.to === d.to && (m.promo || null) === (d.promo || null));
+
+  function newRound() {
+    myColor = other(myColor); flip = myColor === 'b';
+    resetGame(); sendSync(); render();
+  }
+  function onData(d) {
+    if (!d || typeof d !== 'object') return;
+    if (d.t === 'sync' && !net.host) {
+      resetGame();
+      myColor = d.hostColor === 'w' ? 'b' : 'w';
+      flip = myColor === 'b';
+      for (const mv of d.moves || []) { const m = findMove(mv); if (!m) break; commit(m); }
+      resigned = d.resigned || null;
+      recorded = true;
+      render();
+    } else if (d.t === 'move') {
+      if (over || cur().st.turn === myColor) return;
+      const m = findMove(d);
+      if (m) play(m, true);
+    } else if (d.t === 'resign') {
+      if (over) return;
+      resigned = other(myColor);
+      endGame({ winner: myColor });
+      render();
+    } else if (d.t === 'rematch') {
+      if (net.host && rematch === 'me') return newRound();
+      if (rematch !== 'me') rematch = 'them';
+      render();
+    } else if (d.t === 'rematch-ok' && net.host && rematch === 'me') newRound();
+  }
+  function onOpen(c) {
+    if (net.conn !== c) return;
+    net.connected = true; connMsg = '';
+    if (net.host) sendSync();
+    render();
+  }
+  function wire(c) {
+    c.on('open', () => onOpen(c));
+    c.on('data', onData);
+    c.on('close', () => {
+      if (net.conn !== c) return;
+      net.connected = false;
+      connMsg = net.host ? 'Votre adversaire s’est déconnecté. Il peut revenir avec le même code.' : 'Connexion perdue avec l’adversaire.';
+      render();
+    });
+    c.on('error', () => {});
+    if (c.open) onOpen(c);
+  }
+  function connectGuest() {
+    connMsg = 'Connexion à la partie…'; render();
+    try { if (net.conn) net.conn.close(); } catch {}
+    const c = net.peer.connect(CHESS_PREFIX + net.code, { reliable: true });
+    net.conn = c; wire(c);
+    setTimeout(() => {
+      if (net.conn === c && !net.connected) { connMsg = 'Impossible de joindre cette partie. Vérifiez le code, puis réessayez.'; render(); }
+    }, 15000);
+  }
+  function initPeer(tries = 0) {
+    if (net.host) net.code = makeCode();
+    const peer = net.peer = net.host ? new Peer(CHESS_PREFIX + net.code) : new Peer();
+    peer.on('open', () => { if (net.host) { connMsg = 'En attente de votre adversaire…'; render(); } else connectGuest(); });
+    peer.on('connection', c => {
+      if (!net.host) return;
+      try { if (net.conn && net.conn !== c) net.conn.close(); } catch {}
+      net.conn = c; wire(c);
+    });
+    peer.on('disconnected', () => { try { peer.reconnect(); } catch {} });
+    peer.on('error', e => {
+      if (e.type === 'unavailable-id' && net.host && tries < 3) { peer.destroy(); return initPeer(tries + 1); }
+      connMsg = e.type === 'peer-unavailable' ? 'Aucune partie trouvée avec ce code.'
+        : ['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type) ? 'Le service de connexion est injoignable. Réessayez dans un instant.'
+        : 'Erreur de connexion (' + e.type + ').';
+      render();
+    });
+  }
+  if (net) {
+    connMsg = 'Création de la connexion…';
+    loadPeerJS().then(() => initPeer()).catch(() => chessMenu('Impossible de charger le module de jeu en ligne. Vérifiez votre connexion internet.'));
+  }
+
+  /* ----- jeu ----- */
+  function commit(m) {
+    const { st, caps } = cur();
+    const ns = Chess.apply(st, m);
+    const nc = { w: [...caps.w], b: [...caps.b] };
+    if (ns.cap) nc[st.turn].push(ns.cap[1]);
+    hist.push({ st: ns, last: { from: m.from, to: m.to }, caps: nc, mv: { from: m.from, to: m.to, promo: m.promo || null } });
+    return ns;
+  }
+  function endGame(res) {
+    if (recorded) return;
+    recorded = true;
+    store.set('atelier-chess-games', store.get('atelier-chess-games') + 1);
+    if (res.winner) { const k = 'atelier-chess-' + res.winner; store.set(k, store.get(k) + 1); jingle.win(); }
+    else jingle.lose();
+  }
+  function play(m, remote) {
+    const ns = commit(m);
+    sel = null; targets = []; pending = null;
+    if (net && !remote) send({ t: 'move', ...cur().mv });
+    const chk = Chess.inCheck(ns, ns.turn), res = Chess.result(ns, Chess.legal(ns), chk);
+    if (res.mate) endGame({ winner: res.winner });
+    else if (res.draw) endGame({});
+    else if (chk) tone(1000, .2, 'square', .06);
+    else if (ns.cap) tone(300, .12, 'triangle', .12);
+    else tone(520, .07, 'sine', .08);
+    render();
+  }
+  function click(sq) {
+    const { st } = cur();
+    if (over || (net && (!net.connected || st.turn !== myColor))) return;
+    pending = null;
+    const mv = targets.filter(m => m.to === sq);
+    if (sel !== null && mv.length) {
+      if (mv.length > 1) { pending = mv; return render(); }
+      return play(mv[0]);
+    }
+    const p = st.b[sq];
+    if (p && p[0] === st.turn && sel !== sq) { sel = sq; targets = moves.filter(m => m.from === sq); }
+    else { sel = null; targets = []; }
+    render();
+  }
+
+  function render() {
+    if (!board.isConnected) return; // partie quittée : on ignore les événements réseau tardifs
+    const { st, last, caps } = cur();
+    moves = Chess.legal(st);
+    const chk = Chess.inCheck(st, st.turn);
+    const res = resigned ? { resign: true, winner: other(resigned) } : Chess.result(st, moves, chk);
+    over = !!(res.mate || res.draw || res.resign);
+    const kingSq = chk ? st.b.indexOf(st.turn + 'K') : -1;
+
+    board.innerHTML = '';
+    for (let k = 0; k < 64; k++) {
+      const sq = flip ? 63 - k : k, r = sq >> 3, c = sq & 7, p = st.b[sq];
+      const b = document.createElement('button');
+      const t = targets.find(m => m.to === sq);
+      b.className = 'sq ' + ((r + c) % 2 ? 'dark' : 'light') +
+        (sel === sq ? ' sel' : '') + (t ? ' target' + (p || t.ep ? ' cap' : '') : '') +
+        (last && (last.from === sq || last.to === sq) ? ' last' : '') + (sq === kingSq ? ' check' : '');
+      if (p) { const s = document.createElement('span'); s.className = 'pc ' + p[0]; s.textContent = g(p[1]); b.appendChild(s); }
+      if (k % 8 === 0) b.insertAdjacentHTML('beforeend', `<span class="co rk" aria-hidden="true">${8 - r}</span>`);
+      if (k >= 56) b.insertAdjacentHTML('beforeend', `<span class="co fl" aria-hidden="true">${'abcdefgh'[c]}</span>`);
+      b.setAttribute('aria-label', sqName(sq) + (p ? ', ' + NAME[p[1]] + ' ' + (p[0] === 'w' ? 'du Père Noël' : 'des Lutins') : ', vide') + (t ? ', coup possible' : ''));
+      b.onclick = () => click(sq);
+      board.appendChild(b);
+    }
+
+    const bar = side => `<div class="pl${!over && st.turn === side ? ' on' : ''}"><span aria-hidden="true">${TEAM[side].icon}</span>${TEAM[side].name}${net && side === myColor ? ' (vous)' : ''}<span class="caps" aria-label="Pièces prises">${caps[side].map(t => `<span class="pc ${other(side)}">${g(t)}</span>`).join('')}</span></div>`;
+    $('#top').innerHTML = bar(flip ? 'w' : 'b');
+    $('#bottom').innerHTML = bar(flip ? 'b' : 'w');
+
+    let msg;
+    if (res.resign) msg = `${TEAM[resigned].name} abandonne. ${TEAM[res.winner].icon} ${res.winner === 'w' ? 'Le Père Noël gagne' : 'Les Lutins gagnent'} la partie 🎉`;
+    else if (res.mate) msg = `Échec et mat ! ${TEAM[res.winner].icon} ${res.winner === 'w' ? 'Le Père Noël gagne' : 'Les Lutins gagnent'} la partie 🎉`;
+    else if (res.draw) msg = `Match nul (${res.draw}) 🤝`;
+    else if (net) msg = (st.turn === myColor ? '✨ À vous de jouer' : '⏳ L’adversaire réfléchit') + ` (${TEAM[st.turn].name})` + (chk ? ' · Échec !' : '');
+    else msg = (st.turn === 'w' ? '🎅 Au tour du Père Noël' : '🧝 Au tour des Lutins') + (chk ? ' · Échec !' : '');
+    if (last && !over) msg += ` · Dernier coup : ${sqName(last.from)} → ${sqName(last.to)}`;
+    if (net && !net.connected) msg = '⚠️ ' + connMsg;
+    else if (net && rematch === 'them') msg += ' · Votre adversaire propose une revanche.';
+    status.textContent = msg;
+
+    invite.hidden = !(net && net.host && !net.connected);
+    if (!invite.hidden) {
+      if (net.code) {
+        const link = (() => { const u = new URL(location.href); u.search = ''; u.hash = ''; u.searchParams.set('game', 'chess'); u.searchParams.set('join', net.code); return u.href; })();
+        invite.innerHTML = `Donnez ce code à votre adversaire :<span class="code">${net.code}</span><button class="button ghost" id="copy" type="button">Copier le lien</button>`;
+        btn('copy').onclick = async () => {
+          try {
+            if (navigator.share) await navigator.share({ title: 'Échecs de Noël', text: 'Rejoins ma partie d’échecs de Noël !', url: link });
+            else { await navigator.clipboard.writeText(link); btn('copy').textContent = 'Lien copié ✓'; }
+          } catch {}
+        };
+      } else invite.textContent = 'Création de la partie…';
+    }
+
+    promo.hidden = !pending;
+    promo.innerHTML = '';
+    if (pending) {
+      promo.append('Promotion, choisissez une pièce :');
+      for (const m of pending) {
+        const b = document.createElement('button');
+        b.className = 'button ghost'; b.type = 'button';
+        b.innerHTML = `<span class="pc ${st.turn}" style="font-size:22px">${g(m.promo)}</span> ${NAME[m.promo]}`;
+        b.onclick = () => play(m);
+        promo.appendChild(b);
+      }
+    }
+
+    btn('undo').hidden = !!net; btn('undo').disabled = hist.length === 1 || over;
+    btn('again').hidden = !!net;
+    btn('resign').hidden = !net || over || !net.connected;
+    btn('rematch').hidden = !net || !over || !net.connected;
+    btn('rematch').disabled = rematch === 'me';
+    btn('rematch').textContent = rematch === 'them' ? 'Accepter la revanche' : rematch === 'me' ? 'Revanche demandée…' : 'Revanche';
+    btn('reconnect').hidden = !net || net.host || net.connected || !net.peer;
+  }
+
+  btn('undo').onclick = () => { if (hist.length > 1 && !over) { hist.pop(); sel = null; targets = []; pending = null; render(); } };
+  btn('flip').onclick = e => { flip = !flip; e.currentTarget.setAttribute('aria-pressed', String(flip)); render(); };
+  const confirmTwice = (id, label, action) => {
+    const b = btn(id);
+    b.onclick = () => {
+      if (hist.length > 1 && !over && armed !== id) {
+        armed = id; b.textContent = 'Confirmer ?';
+        clearTimeout(armTimer);
+        armTimer = setTimeout(() => { armed = ''; b.textContent = label; }, 4000);
+        return;
+      }
+      clearTimeout(armTimer); armed = ''; b.textContent = label; action();
+    };
+  };
+  confirmTwice('again', 'Nouvelle partie', () => startChess({ mode: 'local' }));
+  confirmTwice('resign', '🏳️ Abandonner', () => { resigned = myColor; send({ t: 'resign' }); endGame({ winner: other(myColor) }); render(); });
+  btn('rematch').onclick = () => {
+    if (rematch === 'them') { if (net.host) newRound(); else { send({ t: 'rematch-ok' }); rematch = 'me'; render(); } }
+    else if (!rematch) { rematch = 'me'; send({ t: 'rematch' }); render(); }
+  };
+  btn('reconnect').onclick = connectGuest;
+  btn('quit').onclick = () => { try { if (net && net.conn) net.conn.close(); if (net && net.peer) net.peer.destroy(); } catch {} chessMenu(); };
+  render();
 }
 
 /* ---------- Routage (en dernier, une fois tout défini) ---------- */
