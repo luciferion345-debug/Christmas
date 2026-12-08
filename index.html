@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10251f">
-  <meta name="description" content="Entrez dans l’Atelier des fêtes : huit mini-jeux de Noël à partager au coin du feu.">
+  <meta name="description" content="Entrez dans l’Atelier des fêtes : neuf mini-jeux de Noël à partager au coin du feu.">
   <title>L’Atelier des fêtes — Jeux de Noël</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🎄%3C/text%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -87,7 +87,7 @@
       <div class="hero-content">
         <div class="eyebrow">La magie est dans les détails</div>
         <h1>Un peu de jeu,<br>beaucoup de magie.</h1>
-        <p>Bienvenue dans l’atelier secret du Père Noël. Huit petits jeux, une grande dose de bonne humeur — à partager sans modération.</p>
+        <p>Bienvenue dans l’atelier secret du Père Noël. Neuf petits jeux, une grande dose de bonne humeur — à partager sans modération.</p>
         <a class="button" href="#jeux">Découvrir les jeux <span aria-hidden="true">↓</span></a>
         <div class="countdown" id="countdown"></div>
       </div>
@@ -97,7 +97,7 @@
     <section id="jeux" aria-labelledby="jeux-titre">
       <div class="section-head">
         <div><h2 id="jeux-titre">Les jeux de l’atelier</h2><p>Choisissez votre mission, lutin.</p></div>
-        <span class="season-tag">✦ 8 jeux disponibles</span>
+        <span class="season-tag">✦ 9 jeux disponibles</span>
       </div>
       <div class="games">
         <article class="game-card"><div class="card-top"><span class="game-icon" aria-hidden="true">🧠</span><span class="duration">⏱ 2 min</span></div><h3>Mémoire des lutins</h3><p>Retrouvez les paires cachées avant que les lutins ne les mélangent à nouveau.</p><a class="play-link" href="play.html?game=memory">Jouer maintenant <span aria-hidden="true">→</span></a></article>
@@ -108,6 +108,7 @@
         <article class="game-card"><div class="card-top"><span class="game-icon" aria-hidden="true">🎁</span><span class="duration">⏱ 2 min</span></div><h3>Le cadeau mystère</h3><p>Un cadeau se cache sous un numéro entre 1 et 100. Retrouvez-le en 7 essais.</p><a class="play-link" href="play.html?game=guess">Jouer maintenant <span aria-hidden="true">→</span></a></article>
         <article class="game-card"><div class="card-top"><span class="game-icon" aria-hidden="true">🔍</span><span class="duration">⏱ 3 min</span></div><h3>Les mots mêlés</h3><p>Six mots de Noël se cachent dans la grille : touchez la première, puis la dernière lettre.</p><a class="play-link" href="play.html?game=words">Jouer maintenant <span aria-hidden="true">→</span></a></article>
         <article class="game-card"><div class="card-top"><span class="game-icon" aria-hidden="true">🧩</span><span class="duration">⏱ 3 min</span></div><h3>Le taquin festif</h3><p>Faites glisser les tuiles vers la case vide pour les remettre dans l’ordre de 1 à 8.</p><a class="play-link" href="play.html?game=slide">Jouer maintenant <span aria-hidden="true">→</span></a></article>
+        <article class="game-card"><div class="card-top"><span class="game-icon" aria-hidden="true">♟️</span><span class="duration">👥 2 joueurs</span></div><h3>Les échecs de l’atelier</h3><p>Le Père Noël affronte les Lutins sur un échiquier givré. Roque, prise en passant et promotion inclus.</p><a class="play-link" href="play.html?game=chess">Jouer maintenant <span aria-hidden="true">→</span></a></article>
       </div>
     </section>
     <section id="avent" aria-labelledby="avent-titre">
@@ -231,7 +232,8 @@ const get = k => { try { return Number(localStorage.getItem(k)) || 0; } catch { 
     ['🔔', 'Cloches magiques', 'atelier-bells-best', v => v + ' manche' + (v > 1 ? 's' : '')],
     ['🎁', 'Cadeau mystère', 'atelier-guess-best', v => v + ' essai' + (v > 1 ? 's' : '')],
     ['🔍', 'Mots mêlés', 'atelier-words-best', fmt],
-    ['🧩', 'Taquin festif', 'atelier-slide-best', v => v + ' coups']
+    ['🧩', 'Taquin festif', 'atelier-slide-best', v => v + ' coups'],
+    ['♟️', 'Échecs · 2 joueurs', 'atelier-chess-games', () => `🎅 ${get('atelier-chess-w')} · 🧝 ${get('atelier-chess-b')}`]
   ];
   const box = document.getElementById('records'), reset = document.getElementById('reset');
   const draw = () => box.innerHTML = R.map(([ic, name, k, f]) => {
@@ -247,7 +249,7 @@ const get = k => { try { return Number(localStorage.getItem(k)) || 0; } catch { 
       return;
     }
     clearTimeout(t); armed = false; reset.textContent = 'Effacer les records';
-    try { R.forEach(r => localStorage.removeItem(r[2])); } catch {}
+    try { R.forEach(r => localStorage.removeItem(r[2])); ['atelier-chess-w', 'atelier-chess-b'].forEach(k => localStorage.removeItem(k)); } catch {}
     draw();
   };
 })();
