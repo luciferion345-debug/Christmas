@@ -50,6 +50,36 @@
     .not-found{text-align:center;padding:80px 20px}
     .not-found h1{font:600 36px 'Playfair Display',serif}
     .not-found a{color:var(--red)}
+    .word{font:600 clamp(26px,6vw,38px) 'Playfair Display',serif;letter-spacing:.18em;text-align:center;min-height:56px;margin:0 0 6px}
+    .keys{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-width:520px;margin:18px auto 0}
+    .key{width:40px;height:44px;border:1px solid var(--line);background:#fff;border-radius:9px;font:700 15px 'DM Sans',sans-serif;color:var(--forest);cursor:pointer}
+    .key:hover:not(:disabled){border-color:var(--red)}
+    .key:disabled{cursor:default}
+    .key.hit{background:#e8f0e9;border-color:#7fa886}
+    .key.miss{background:#faeae5;border-color:#d49a8a;opacity:.6}
+    .simon{display:grid;grid-template-columns:repeat(2,110px);gap:12px;justify-content:center}
+    .bell{height:110px;border:0;border-radius:24px;background:var(--c);opacity:.6;font-size:40px;cursor:pointer;transition:opacity .15s,transform .15s}
+    .bell:not(:disabled):hover{opacity:.85}
+    .bell:disabled{cursor:default}
+    .bell.lit{opacity:1;transform:scale(1.06);box-shadow:0 0 0 4px #fff,0 0 24px var(--c)}
+    .guess{display:flex;gap:10px;justify-content:center;margin:0 0 16px}
+    .guess input{width:130px;padding:12px 14px;border:1px solid var(--line);border-radius:999px;font:600 18px 'DM Sans',sans-serif;text-align:center;color:var(--forest);background:#fff}
+    .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+    .top-actions{display:flex;gap:16px;align-items:center}
+    .mute{border:1px solid #cfc9ba;background:none;border-radius:99px;padding:7px 12px;font:600 13px 'DM Sans',sans-serif;color:var(--forest);cursor:pointer}
+    .ws{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;max-width:420px;margin:0 auto}
+    .cell{aspect-ratio:1;padding:0;border:1px solid var(--line);background:#fff;border-radius:8px;font:700 clamp(14px,4vw,18px) 'DM Sans',sans-serif;color:var(--forest);cursor:pointer}
+    .cell.sel{background:var(--gold)}
+    .cell.found{background:#e8f0e9;border-color:#7fa886}
+    .wordlist{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;list-style:none;padding:0;margin:18px 0 0}
+    .wordlist li{font-size:13px;font-weight:600;border:1px solid var(--line);border-radius:99px;padding:6px 12px;color:var(--muted)}
+    .wordlist li.done{text-decoration:line-through;background:#e8f0e9;color:var(--forest)}
+    .slide{display:grid;grid-template-columns:repeat(3,minmax(0,92px));gap:8px;justify-content:center}
+    .tile{position:relative;aspect-ratio:1;border:1px solid #e8dfcd;border-radius:16px;background:#f4ead7;font:38px 'DM Sans',sans-serif;color:var(--forest);cursor:pointer}
+    .tile .n{position:absolute;top:6px;left:9px;font:700 12px 'DM Sans',sans-serif;color:var(--muted)}
+    .tile:hover:not(:disabled){transform:translateY(-2px)}
+    .tile:disabled{cursor:default}
+    .tile.empty{border:1px dashed #d9d2c1;background:none}
     @media(max-width:520px){.wrap{width:calc(100% - 28px)}.topbar{height:64px}.game-shell{margin-top:14px;padding:22px 15px;min-height:390px}.memory-grid{gap:7px}.memory-card{height:68px}.answers{grid-template-columns:1fr}.intro{line-height:1.6}}
     @media(prefers-reduced-motion:reduce){.memory-card{transition:none}}
   </style>
@@ -57,7 +87,7 @@
 <body>
   <header class="topbar wrap">
     <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">🎄</span><span>L’Atelier des fêtes</span></a>
-    <a class="back" href="index.html">← Tous les jeux</a>
+    <span class="top-actions"><button class="mute" id="mute" type="button">🔊 Son</button><a class="back" href="index.html">← Tous les jeux</a></span>
   </header>
   <main class="wrap">
     <section class="game-shell" id="game-shell"><noscript>Ce jeu a besoin de JavaScript pour fonctionner.</noscript></section>
@@ -80,10 +110,43 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch {} }
 };
 
+/* ---------- Son ---------- */
+let muted = !!store.get('atelier-mute'), audioCtx;
+function tone(freq, dur = .25, type = 'sine', vol = .12, delay = 0) {
+  if (muted) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = audioCtx.currentTime + delay, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(t); o.stop(t + dur);
+  } catch {}
+}
+const jingle = {
+  win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, .3, 'triangle', .12, i * .12)),
+  lose: () => [330, 262].forEach((f, i) => tone(f, .35, 'sine', .1, i * .18)),
+  ok: () => tone(880, .15, 'triangle', .1),
+  bad: () => tone(220, .2, 'square', .05)
+};
+const muteBtn = $('#mute');
+const syncMute = () => {
+  muteBtn.textContent = muted ? '🔇 Son coupé' : '🔊 Son activé';
+  muteBtn.setAttribute('aria-pressed', String(!muted));
+};
+muteBtn.onclick = () => { muted = !muted; store.set('atelier-mute', muted ? 1 : 0); syncMute(); if (!muted) tone(660, .15); };
+syncMute();
+
 const games = {
   memory: { title: 'Mémoire des lutins', intro: 'Retrouvez les 6 paires de symboles de Noël.', start: startMemory },
   quiz:   { title: 'Quiz du Pôle Nord', intro: 'Cinq questions pour prouver que vous êtes un expert de Noël.', start: startQuiz },
-  snow:   { title: 'La chasse aux flocons', intro: 'Attrapez autant de flocons que possible en 30 secondes.', start: startSnow }
+  snow:   { title: 'La chasse aux flocons', intro: 'Attrapez autant de flocons que possible en 30 secondes.', start: startSnow },
+  hangman: { title: 'Le pendu du traîneau', intro: 'Devinez le mot de Noël avant d’épuiser tous vos cœurs.', start: startHangman },
+  bells:   { title: 'Les cloches magiques', intro: 'Regardez la mélodie, puis rejouez-la dans le même ordre.', start: startBells },
+  guess:   { title: 'Le cadeau mystère', intro: 'Un cadeau se cache sous un numéro entre 1 et 100. Vous avez 7 essais.', start: startGuess },
+  words:   { title: 'Les mots mêlés', intro: 'Retrouvez les 6 mots cachés : touchez la première, puis la dernière lettre.', start: startWords },
+  slide:   { title: 'Le taquin festif', intro: 'Glissez les tuiles vers la case vide pour les remettre dans l’ordre de 1 à 8.', start: startSlide }
 };
 
 /* ---------- Mémoire ---------- */
@@ -112,10 +175,12 @@ function startMemory() {
       moves++;
       if (opened[0].icon === opened[1].icon) {
         opened.forEach(o => o.card.classList.replace('revealed', 'matched'));
+        jingle.ok();
         opened = [];
         matched++;
         update();
         if (matched === icons.length) {
+          jingle.win();
           const record = !best || moves < best;
           if (record) store.set(bestKey, moves);
           status.textContent = `Bravo ! Toutes les paires en ${moves} coups ! 🎉` + (record ? ' Nouveau record !' : '');
@@ -148,7 +213,11 @@ const pool = [
   { q: 'Avant l’arrivée de Rudolph, combien de rennes tirent le traîneau ?', a: ['Six', 'Huit', 'Neuf', 'Douze'], ok: 1 },
   { q: 'Combien de bougies compte une couronne de l’Avent ?', a: ['Trois', 'Quatre', 'Cinq', 'Six'], ok: 1 },
   { q: 'Quel jour a lieu le réveillon de Noël ?', a: ['Le 23 décembre', 'Le 24 décembre', 'Le 25 décembre', 'Le 31 décembre'], ok: 1 },
-  { q: 'Quelle boisson chaude épicée se sert sur les marchés de Noël ?', a: ['Le vin chaud', 'Le thé glacé', 'La limonade', 'Le sirop de menthe'], ok: 0 }
+  { q: 'Quelle boisson chaude épicée se sert sur les marchés de Noël ?', a: ['Le vin chaud', 'Le thé glacé', 'La limonade', 'Le sirop de menthe'], ok: 0 },
+  { q: 'De quel pays vient le poinsettia, l’étoile de Noël ?', a: ['Le Mexique', 'Le Canada', 'La Norvège', 'L’Inde'], ok: 0 },
+  { q: 'En Italie, qui apporte les cadeaux le 6 janvier ?', a: ['La Befana', 'Le Grinch', 'Le Bonhomme Hiver', 'Le Père Fouettard'], ok: 0 },
+  { q: 'Dans quel pays mange-t-on souvent du poulet frit à Noël ?', a: ['Le Japon', 'Le Brésil', 'La Norvège', 'Le Maroc'], ok: 0 },
+  { q: 'Que suspend-on près de la cheminée pour y recevoir des cadeaux ?', a: ['Une chaussette', 'Un chapeau', 'Une écharpe', 'Un gant'], ok: 0 }
 ];
 
 function startQuiz() {
@@ -172,7 +241,7 @@ function startQuiz() {
     const buttons = [...game.querySelectorAll('.answer')];
     buttons.forEach((button, i) => button.onclick = () => {
       const correct = item.answers[i].ok;
-      if (correct) score++;
+      if (correct) { score++; jingle.ok(); } else jingle.bad();
       buttons.forEach((b, j) => {
         b.disabled = true;
         if (item.answers[j].ok) b.classList.add('correct');
@@ -193,6 +262,8 @@ function startQuiz() {
       <p class="status">${score >= 4 ? 'Le Père Noël vous nomme lutin d’honneur !' : 'Le Père Noël vous propose une revanche.'}</p>
       <button class="button restart" id="again">Rejouer</button>
     </div>`;
+    if (score > store.get('atelier-quiz-best')) store.set('atelier-quiz-best', score);
+    score >= 4 ? jingle.win() : jingle.lose();
     $('#again').onclick = startQuiz;
     $('#again').focus();
   }
@@ -214,6 +285,7 @@ function startSnow() {
     board.innerHTML = '';
     const record = score > store.get(bestKey);
     if (record) store.set(bestKey, score);
+    jingle.win();
     status.textContent = `Terminé ! Vous avez attrapé ${score} flocon${score > 1 ? 's' : ''} ! ${score >= 20 ? 'Quelle adresse ! 🏆' : 'On retente ? 🎄'}` + (record && score > 0 ? ' Nouveau record !' : '');
     start.disabled = false;
     start.textContent = 'Rejouer';
@@ -232,7 +304,7 @@ function startSnow() {
       flake.setAttribute('aria-label', 'Attraper le flocon');
       flake.style.left = `${Math.random() * 85 + 3}%`;
       flake.style.animationDuration = `${2.5 + Math.random() * 1.5}s`;
-      flake.onclick = () => { score++; show(); flake.remove(); };
+      flake.onclick = () => { score++; show(); flake.remove(); tone(1200, .08, 'sine', .06); };
       flake.addEventListener('animationend', () => flake.remove());
       board.appendChild(flake);
     }, 550);
@@ -242,6 +314,329 @@ function startSnow() {
       if (remaining <= 0) end();
     }, 1000);
   };
+}
+
+/* ---------- Pendu ---------- */
+function startHangman() {
+  const words = ['TRAINEAU', 'CHEMINEE', 'GUIRLANDE', 'CADEAU', 'LUTIN', 'CANNELLE', 'BONHOMME', 'REVEILLON', 'FLOCON', 'CLOCHE', 'ROSSIGNOL', 'MANDARINE'];
+  const word = words[Math.floor(Math.random() * words.length)];
+  const maxLives = 7;
+  let lives = maxLives, over = false;
+  const found = new Set();
+  $('#game').innerHTML = '<p class="status" id="status" aria-live="polite"></p><div class="word" id="word"></div><div class="keys" id="keys"></div><div class="center"><button class="button restart" id="again" hidden>Rejouer</button></div>';
+  const status = $('#status'), wordEl = $('#word'), keys = $('#keys'), again = $('#again');
+  again.onclick = startHangman;
+  const draw = reveal => {
+    wordEl.textContent = [...word].map(l => found.has(l) || reveal ? l : '_').join(' ');
+    wordEl.setAttribute('aria-label', 'Mot de ' + word.length + ' lettres');
+  };
+  const hearts = () => '❤️'.repeat(lives) + '🖤'.repeat(maxLives - lives);
+  const finish = won => {
+    over = true;
+    keys.querySelectorAll('button').forEach(b => b.disabled = true);
+    draw(true);
+    won ? jingle.win() : jingle.lose();
+    if (won) store.set('atelier-hangman-wins', store.get('atelier-hangman-wins') + 1);
+    status.textContent = won ? 'Bravo, vous avez trouvé le mot ! 🎉' : 'Perdu ! Le mot était ' + word + '. 🎄';
+    again.hidden = false;
+    again.focus();
+  };
+  draw();
+  status.textContent = 'Vies : ' + hearts();
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(letter => {
+    const key = document.createElement('button');
+    key.className = 'key';
+    key.textContent = letter;
+    key.onclick = () => {
+      if (over) return;
+      key.disabled = true;
+      if (word.includes(letter)) {
+        key.classList.add('hit');
+        jingle.ok();
+        found.add(letter);
+        draw();
+        if ([...word].every(l => found.has(l))) return finish(true);
+      } else {
+        key.classList.add('miss');
+        jingle.bad();
+        lives--;
+        if (lives === 0) return finish(false);
+      }
+      status.textContent = 'Vies : ' + hearts();
+    };
+    keys.appendChild(key);
+  });
+}
+
+/* ---------- Cloches magiques (Simon) ---------- */
+function startBells() {
+  const bestKey = 'atelier-bells-best';
+  const colors = ['#bd5746', '#5f8f6b', '#e5bc70', '#5d86a8'];
+  const names = ['rouge', 'verte', 'dorée', 'bleue'];
+  const freqs = [523.25, 659.25, 783.99, 1046.5];
+  $('#game').innerHTML = '<p class="status" id="status" aria-live="polite">Appuyez sur « Commencer » puis mémorisez la mélodie.</p><div class="simon" id="pad"></div><div class="center"><button class="button restart" id="start">Commencer</button></div>';
+  const pad = $('#pad'), status = $('#status'), start = $('#start');
+  let seq = [], pos = 0, input = false, token = 0;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const setBells = on => bells.forEach(b => b.disabled = !on);
+  const bells = colors.map((color, i) => {
+    const b = document.createElement('button');
+    b.className = 'bell';
+    b.style.setProperty('--c', color);
+    b.textContent = '🔔';
+    b.disabled = true;
+    b.setAttribute('aria-label', 'Cloche ' + names[i]);
+    b.onclick = () => press(i);
+    pad.appendChild(b);
+    return b;
+  });
+  async function flash(i) {
+    tone(freqs[i], .5);
+    bells[i].classList.add('lit');
+    await wait(380);
+    bells[i].classList.remove('lit');
+    await wait(180);
+  }
+  async function round() {
+    input = false;
+    setBells(false);
+    seq.push(Math.floor(Math.random() * 4));
+    pos = 0;
+    status.textContent = 'Manche ' + seq.length + ' · Regardez bien…';
+    await wait(600);
+    for (const i of seq) await flash(i);
+    setBells(true);
+    input = true;
+    status.textContent = 'À vous de jouer !';
+  }
+  function press(i) {
+    if (!input) return;
+    flash(i);
+    if (i !== seq[pos]) {
+      input = false;
+      setBells(false);
+      const score = seq.length - 1;
+      jingle.lose();
+      const record = score > store.get(bestKey);
+      if (record) store.set(bestKey, score);
+      status.textContent = 'Oups ! Vous avez réussi ' + score + ' manche' + (score > 1 ? 's' : '') + '.' + (record && score > 0 ? ' Nouveau record ! 🏆' : '');
+      start.disabled = false;
+      start.textContent = 'Rejouer';
+      return;
+    }
+    pos++;
+    if (pos === seq.length) {
+      input = false;
+      status.textContent = 'Bravo ! 🎶';
+      setTimeout(round, 900);
+    }
+  }
+  start.onclick = () => {
+    seq = [];
+    start.disabled = true;
+    round();
+  };
+}
+
+/* ---------- Cadeau mystère ---------- */
+function startGuess() {
+  const bestKey = 'atelier-guess-best', max = 100, tries = 7;
+  const secret = 1 + Math.floor(Math.random() * max);
+  let left = tries;
+  const history = [];
+  $('#game').innerHTML = '<p class="status" id="status" aria-live="polite">Essais restants : ' + tries + '</p><form class="guess" id="form"><label class="sr" for="n">Votre nombre</label><input id="n" type="number" min="1" max="' + max + '" inputmode="numeric" required><button class="button">Essayer</button></form><p class="status" id="history"></p><div class="center"><button class="button restart" id="again" hidden>Rejouer</button></div>';
+  const status = $('#status'), input = $('#n'), again = $('#again');
+  again.onclick = startGuess;
+  input.focus();
+  $('#form').onsubmit = e => {
+    e.preventDefault();
+    const n = Number(input.value);
+    if (!Number.isInteger(n) || n < 1 || n > max) return;
+    left--;
+    history.push(n);
+    $('#history').textContent = 'Vos essais : ' + history.join(', ');
+    input.value = '';
+    const used = tries - left;
+    if (n === secret) {
+      const best = store.get(bestKey);
+      const record = !best || used < best;
+      if (record) store.set(bestKey, used);
+      jingle.win();
+      status.textContent = 'Bravo ! Le cadeau était sous le ' + secret + ', trouvé en ' + used + ' essai' + (used > 1 ? 's' : '') + ' ! 🎁' + (record ? ' Nouveau record !' : '');
+      return end();
+    }
+    if (left === 0) {
+      jingle.lose();
+      status.textContent = 'Perdu ! Le cadeau était sous le ' + secret + '. 🎄';
+      return end();
+    }
+    status.textContent = (n < secret ? 'C’est plus grand ⬆️' : 'C’est plus petit ⬇️') + ' · Essais restants : ' + left;
+  };
+  function end() {
+    input.disabled = true;
+    $('#form button').disabled = true;
+    again.hidden = false;
+    again.focus();
+  }
+}
+
+/* ---------- Mots mêlés ---------- */
+function startWords() {
+  const bestKey = 'atelier-words-best', size = 9;
+  const dirs = [[0, 1], [1, 0], [1, 1], [0, -1], [-1, 0]];
+  const all = ['TRAINEAU', 'CADEAU', 'LUTIN', 'FLOCON', 'CLOCHE', 'SAPIN', 'RENNE', 'ETOILE', 'NEIGE', 'BOUGIE', 'CHEMINEE'];
+  const fmt = v => Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0');
+  let grid, words;
+  for (;;) {
+    grid = Array.from({ length: size }, () => Array(size).fill(''));
+    words = shuffle(all).slice(0, 6);
+    let ok = true;
+    for (const w of words) {
+      let done = false;
+      for (let t = 0; t < 80 && !done; t++) {
+        const [dr, dc] = dirs[Math.floor(Math.random() * dirs.length)];
+        const r = Math.floor(Math.random() * size), c = Math.floor(Math.random() * size);
+        const er = r + dr * (w.length - 1), ec = c + dc * (w.length - 1);
+        if (er < 0 || er >= size || ec < 0 || ec >= size) continue;
+        let fit = true;
+        for (let i = 0; i < w.length; i++) {
+          const ch = grid[r + dr * i][c + dc * i];
+          if (ch && ch !== w[i]) { fit = false; break; }
+        }
+        if (!fit) continue;
+        for (let i = 0; i < w.length; i++) grid[r + dr * i][c + dc * i] = w[i];
+        done = true;
+      }
+      if (!done) { ok = false; break; }
+    }
+    if (ok) break;
+  }
+  const letters = 'ABCDEFGHILMNOPRSTUV';
+  grid = grid.map(row => row.map(ch => ch || letters[Math.floor(Math.random() * letters.length)]));
+
+  $('#game').innerHTML = '<p class="status" id="status" aria-live="polite"></p><div class="ws" id="ws"></div><ul class="wordlist" id="list"></ul><div class="center"><button class="button restart" id="again" hidden>Rejouer</button></div>';
+  const board = $('#ws'), status = $('#status'), again = $('#again');
+  again.onclick = startWords;
+  $('#list').innerHTML = words.map(w => `<li data-w="${w}">${w}</li>`).join('');
+  const found = new Set(), cells = [];
+  let first = null, seconds = 0, timer = null;
+  const info = () => status.textContent = `Mots trouvés : ${found.size} sur ${words.length} · ${fmt(seconds)}`;
+  info();
+  const clearSel = () => { cells.forEach(c => c.classList.remove('sel')); first = null; };
+
+  function pick(r, c) {
+    if (!timer) timer = setInterval(() => { seconds++; info(); }, 1000);
+    if (!first) { first = { r, c }; cells[r * size + c].classList.add('sel'); return; }
+    const dr = Math.sign(c === undefined ? 0 : r - first.r), dc = Math.sign(c - first.c);
+    const ar = Math.abs(r - first.r), ac = Math.abs(c - first.c);
+    const line = (ar || ac) && (ar === 0 || ac === 0 || ar === ac);
+    if (line) {
+      const n = Math.max(ar, ac) + 1, path = [];
+      let text = '';
+      for (let i = 0; i < n; i++) {
+        const rr = first.r + dr * i, cc = first.c + dc * i;
+        path.push(cells[rr * size + cc]);
+        text += grid[rr][cc];
+      }
+      const hit = words.find(w => !found.has(w) && (w === text || w === [...text].reverse().join('')));
+      if (hit) {
+        found.add(hit);
+        path.forEach(x => x.classList.add('found'));
+        $(`#list [data-w="${hit}"]`).classList.add('done');
+        jingle.ok();
+        if (found.size === words.length) {
+          clearInterval(timer);
+          const record = !store.get(bestKey) || seconds < store.get(bestKey);
+          if (record) store.set(bestKey, seconds);
+          jingle.win();
+          status.textContent = `Bravo ! Tous les mots en ${fmt(seconds)} ! 🎉` + (record ? ' Nouveau record !' : '');
+          cells.forEach(x => x.disabled = true);
+          again.hidden = false;
+          again.focus();
+          return clearSel();
+        }
+      } else jingle.bad();
+    }
+    clearSel();
+    info();
+  }
+
+  grid.forEach((row, r) => row.forEach((ch, c) => {
+    const b = document.createElement('button');
+    b.className = 'cell';
+    b.textContent = ch;
+    b.setAttribute('aria-label', `Ligne ${r + 1}, colonne ${c + 1}, lettre ${ch}`);
+    b.onclick = () => pick(r, c);
+    cells.push(b);
+    board.appendChild(b);
+  }));
+}
+
+/* ---------- Taquin festif ---------- */
+function startSlide() {
+  const bestKey = 'atelier-slide-best', goal = '1,2,3,4,5,6,7,8,0';
+  const icons = ['🎄', '🎁', '🔔', '⭐', '🦌', '🍪', '🧦', '❄️'];
+  const nb = i => {
+    const r = Math.floor(i / 3), c = i % 3, o = [];
+    if (r > 0) o.push(i - 3);
+    if (r < 2) o.push(i + 3);
+    if (c > 0) o.push(i - 1);
+    if (c < 2) o.push(i + 1);
+    return o;
+  };
+  const t = [1, 2, 3, 4, 5, 6, 7, 8, 0];
+  do {
+    let b = 8, prev = -1;
+    for (let k = 0; k < 150; k++) {
+      const opts = nb(b).filter(x => x !== prev);
+      const n = opts[Math.floor(Math.random() * opts.length)];
+      [t[b], t[n]] = [t[n], t[b]];
+      prev = b; b = n;
+    }
+  } while (t.join() === goal);
+
+  $('#game').innerHTML = '<p class="status" id="status" aria-live="polite"></p><div class="slide" id="slide"></div><div class="center"><button class="button restart" id="again" hidden>Rejouer</button></div>';
+  const board = $('#slide'), status = $('#status'), again = $('#again');
+  again.onclick = startSlide;
+  let moves = 0, done = false;
+  const best = store.get(bestKey);
+  const info = () => status.textContent = `Coups : ${moves}` + (best ? ` · Record : ${best}` : '');
+
+  function draw() {
+    board.innerHTML = '';
+    t.forEach((v, i) => {
+      if (!v) { const e = document.createElement('div'); e.className = 'tile empty'; board.appendChild(e); return; }
+      const b = document.createElement('button');
+      b.className = 'tile';
+      b.innerHTML = `<span class="n">${v}</span>${icons[v - 1]}`;
+      b.setAttribute('aria-label', `Tuile ${v}`);
+      b.disabled = done;
+      b.onclick = () => {
+        const blank = t.indexOf(0);
+        if (!nb(blank).includes(i)) return;
+        [t[blank], t[i]] = [t[i], t[blank]];
+        moves++;
+        tone(440, .05, 'sine', .05);
+        if (t.join() === goal) {
+          done = true;
+          const record = !best || moves < best;
+          if (record) store.set(bestKey, moves);
+          jingle.win();
+          status.textContent = `Bravo ! Résolu en ${moves} coups ! 🎉` + (record ? ' Nouveau record !' : '');
+          draw();
+          again.hidden = false;
+          again.focus();
+          return;
+        }
+        info();
+        draw();
+        board.children[blank].focus();
+      };
+      board.appendChild(b);
+    });
+  }
+  info();
+  draw();
 }
 
 /* ---------- Routage (en dernier, une fois tout défini) ---------- */
